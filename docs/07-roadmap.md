@@ -1,0 +1,43 @@
+# 07 – Roadmap
+
+## Phase 1 – Core (MVP)
+
+- [ ] Repository skeleton, `.gitignore`, `.env.example`
+- [ ] `generate_session.py` for the one-time login
+- [ ] Telethon reader with per-channel last_message_id
+- [ ] Keyword include/exclude matching from `config/keywords.yaml`
+- [ ] Database for state and dedupe
+- [ ] Bot with a **Check** button via webhook, owner-only
+- [ ] Dockerfile and first deployment
+
+## Phase 2 – Convenience
+
+- [ ] Scheduled runs (cron) at configured times
+- [ ] "Last 24h" button and simple commands (`/keywords`, `/channels`, `/status`)
+- [ ] Alerts to the owner when a run fails
+- [ ] Buttons on each match: Save, Applied, Ignore
+
+## Phase 3 – Smarter matching
+
+- [ ] Parse posts into structured fields (title, company, location, remote, salary, link)
+- [ ] Scoring against a profile
+- [ ] Optional LLM scoring with a short reason, keyword pre-filter to limit cost
+- [ ] Multi-language support
+
+## Phase 4 – More sources
+
+- [ ] RSS feeds from job boards
+- [ ] Email alert parsing
+- [ ] Company career pages
+- [ ] Each source as a module implementing `sources/base.py`
+
+## Phase 5 – Dashboard
+
+- [ ] FastAPI endpoints and a simple web UI to browse, search, and track applications
+- [ ] Export to CSV
+
+## Open decisions
+
+- Which database provider to use
+- Webhook-only, or webhook plus scheduled cron
+- Whether to adopt the LLM scoring stage and which model

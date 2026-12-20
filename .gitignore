@@ -1,0 +1,16 @@
+# Secrets
+.env
+*.session
+*.session-journal
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Tools
+.pytest_cache/
+.mypy_cache/
+.idea/
+.vscode/
