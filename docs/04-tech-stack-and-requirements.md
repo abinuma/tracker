@@ -8,8 +8,8 @@
 | Reading Telegram | Telethon | User API, StringSession |
 | Web framework | FastAPI + Uvicorn | Receives bot webhook |
 | Bot API calls | httpx | Simple HTTPS calls; swap to aiogram if the bot grows |
-| Database | PostgreSQL (external) | SQLite is fine for local development |
-| ORM / driver | SQLAlchemy + asyncpg | Or plain SQL if preferred |
+| Database | PostgreSQL only | Local `tracker_dev` / `tracker_test` databases via pgAdmin; Neon in production |
+| ORM / driver | SQLAlchemy async + asyncpg | The same driver everywhere |
 | Config | python-dotenv, PyYAML | Secrets in env, settings in YAML |
 | Packaging | Docker | Same runtime locally and in the cloud |
 | Tests | pytest | Matching logic first |
@@ -34,6 +34,7 @@ TG_STRING_SESSION=
 BOT_TOKEN=
 OWNER_USER_ID=
 DATABASE_URL=
+TEST_DATABASE_URL=        # local test database, normally tracker_test
 WEBHOOK_SECRET=            # random string Telegram echoes back to prove requests are genuine
 FIRST_RUN_LOOKBACK_HOURS=24
 ANTHROPIC_API_KEY=         # optional
@@ -44,3 +45,12 @@ ANTHROPIC_API_KEY=         # optional
 - Python 3.11+ and pip
 - Docker (optional but recommended)
 - A public HTTPS URL for webhook testing (the deployed service, or a tunnel tool)
+
+## Database setup
+
+1. Install and run a local PostgreSQL server, managed through pgAdmin.
+2. In pgAdmin, create the `tracker_dev` database for development and the separate `tracker_test` database for tests.
+3. Set `DATABASE_URL` in `.env` to the local development URL, for example `postgresql+asyncpg://postgres:PASSWORD@localhost:5432/tracker_dev`.
+4. Set `TEST_DATABASE_URL` to the corresponding test URL, for example `postgresql+asyncpg://postgres:PASSWORD@localhost:5432/tracker_test`; tests clean this database between tests.
+5. URL-encode special characters in PostgreSQL usernames or passwords. For example, encode `@` as `%40`, `:` as `%3A`, and `/` as `%2F` before putting credentials in the URL.
+6. Production uses Neon. Never point a local `.env` at the Neon database. Neon may pause when idle, so the first query after idle can be slow.

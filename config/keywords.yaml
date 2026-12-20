@@ -1,0 +1,7 @@
+include_any: ["python", "backend", "remote"]   # at least one required
+include_all: []                                 # all of these required (optional)
+exclude: ["unpaid", "internship"]               # any hit rejects the post
+regex_include: []                               # optional extra patterns
+regex_exclude: []
+weights: {}                                     # optional term -> weight, default 1.0
+min_score: 1.0

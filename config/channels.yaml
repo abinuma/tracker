@@ -1,0 +1,3 @@
+channels:
+  - ref: "@example_public_channel"    # username, or numeric id for private channels
+    label: "Example Jobs"

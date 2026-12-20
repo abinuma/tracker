@@ -2,11 +2,11 @@
 
 ## Phase 1 – Core (MVP)
 
-- [ ] Repository skeleton, `.gitignore`, `.env.example`
+- [x] Repository skeleton, `.gitignore`, `.env.example`
 - [ ] `generate_session.py` for the one-time login
 - [ ] Telethon reader with per-channel last_message_id
 - [ ] Keyword include/exclude matching from `config/keywords.yaml`
-- [ ] Database for state and dedupe
+- [ ] PostgreSQL database for state and dedupe
 - [ ] Bot with a **Check** button via webhook, owner-only
 - [ ] Dockerfile and first deployment
 
@@ -38,6 +38,6 @@
 
 ## Open decisions
 
-- Which database provider to use
+- Neon for production; local PostgreSQL databases managed with pgAdmin
 - Webhook-only, or webhook plus scheduled cron
 - Whether to adopt the LLM scoring stage and which model
