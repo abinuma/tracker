@@ -55,7 +55,7 @@ def main() -> None:
     src_path = str(Path(__file__).resolve().parents[1] / "src")
     if src_path not in sys.path:
         sys.path.insert(0, src_path)
-    asyncio.run(main_async(args.session))
+    asyncio.run(main_async(session))
 
 
 if __name__ == "__main__":
