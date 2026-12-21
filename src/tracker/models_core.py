@@ -33,3 +33,16 @@ class FetchResult:
     messages: list[RawMessage]
     new_states: dict[str, int]
     errors: list[str]
+
+
+@dataclass(frozen=True)
+class NewJob:
+    """A matched job ready to be persisted."""
+
+    source_key: str
+    message_id: int
+    text: str
+    link: str | None
+    score: float
+    matched_terms: list[str]
+    posted_at: datetime
