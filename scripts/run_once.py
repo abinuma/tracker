@@ -26,10 +26,12 @@ async def main_async(session: str) -> None:
     from tracker.config import get_settings
     from tracker.pipeline import build_pipeline
     from tracker.sources.telegram_reader import TelegramReader
+    from tracker.storage.db import init_db
 
     settings = get_settings()
     pipeline, bot_api, engine = build_pipeline(settings)
     try:
+        await init_db(engine)
         pipeline.source = TelegramReader(
             api_id=settings.tg_api_id,
             api_hash=settings.tg_api_hash.get_secret_value(),
