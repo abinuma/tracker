@@ -51,6 +51,7 @@ def main() -> None:
         raise SystemExit(
             "Provide --session with a separate local StringSession or set TG_LOCAL_STRING_SESSION."
         )
+    os.environ["TG_STRING_SESSION"] = args.session
     src_path = str(Path(__file__).resolve().parents[1] / "src")
     if src_path not in sys.path:
         sys.path.insert(0, src_path)
