@@ -1,11 +1,14 @@
 """PostgreSQL repository operations."""
 
+import asyncio
 from collections.abc import Mapping
 from datetime import UTC, timedelta
+from functools import wraps
 from typing import Literal
 
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from tracker.models_core import NewJob
@@ -16,21 +19,48 @@ RunStats = Mapping[str, int]
 JobStatus = Literal["new", "saved", "applied", "ignored"]
 
 
+async def _with_db_retry(operation, attempts: int = 3):
+    """Retry transient asyncpg/SQLAlchemy connection failures with short backoff."""
+
+    for attempt in range(attempts):
+        try:
+            return await operation()
+        except (InterfaceError, OperationalError):
+            if attempt == attempts - 1:
+                raise
+            await asyncio.sleep(0.5 * (attempt + 1))
+
+
+def retry_db_call(method):
+    """Retry a repository method after transient database connection failures."""
+
+    @wraps(method)
+    async def wrapped(*args, **kwargs):
+        return await _with_db_retry(lambda: method(*args, **kwargs))
+
+    return wrapped
+
+
 class Repository:
     """Persist tracker state through an async SQLAlchemy session factory."""
 
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         self.session_factory = session_factory
 
+    @retry_db_call
     async def get_states(self) -> dict[str, int]:
         """Return the latest processed message ID for every source."""
 
-        async with self.session_factory() as session:
-            rows = await session.execute(
-                select(SourceState.source_key, SourceState.last_message_id)
-            )
-            return {source_key: last_message_id for source_key, last_message_id in rows}
+        async def operation() -> dict[str, int]:
+            async with self.session_factory() as session:
+                rows = await session.execute(
+                    select(SourceState.source_key, SourceState.last_message_id)
+                )
+                return {source_key: last_message_id for source_key, last_message_id in rows}
 
+        return await _with_db_retry(operation)
+
+    @retry_db_call
     async def save_matches_and_states(
         self, matches: list[NewJob], new_states: dict[str, int], titles: dict[str, str]
     ) -> int:
@@ -79,6 +109,7 @@ class Repository:
                     await session.execute(statement)
                 return len(inserted_ids)
 
+    @retry_db_call
     async def get_unsent_jobs(self, limit: int) -> list[Job]:
         """Return unsent jobs ordered by their original posting time."""
 
@@ -88,6 +119,7 @@ class Repository:
             )
             return list(result.scalars())
 
+    @retry_db_call
     async def mark_sent(self, job_ids: list[int]) -> None:
         """Mark the specified jobs as sent now."""
 
@@ -99,6 +131,7 @@ class Repository:
                     update(Job).where(Job.id.in_(job_ids)).values(sent_at=utc_now())
                 )
 
+    @retry_db_call
     async def set_job_status(self, job_id: int, status: JobStatus) -> None:
         """Set a job's user-facing status."""
 
@@ -106,6 +139,7 @@ class Repository:
             async with session.begin():
                 await session.execute(update(Job).where(Job.id == job_id).values(status=status))
 
+    @retry_db_call
     async def try_start_run(
         self, trigger: str, stale_after: timedelta = timedelta(minutes=10)
     ) -> int | None:
@@ -135,6 +169,7 @@ class Repository:
                 await session.flush()
                 return run.id
 
+    @retry_db_call
     async def finish_run(
         self, run_id: int, status: str, stats: RunStats, error: str | None = None
     ) -> None:
@@ -152,6 +187,7 @@ class Repository:
                 run.new_matches = stats.get("new_matches", run.new_matches)
                 run.error = error
 
+    @retry_db_call
     async def recent_runs(self, limit: int = 5) -> list[Run]:
         """Return the most recent runs first."""
 
@@ -159,6 +195,7 @@ class Repository:
             result = await session.execute(select(Run).order_by(Run.started_at.desc()).limit(limit))
             return list(result.scalars())
 
+    @retry_db_call
     async def count_jobs_by_status(self) -> dict[str, int]:
         """Return counts grouped by job status."""
 

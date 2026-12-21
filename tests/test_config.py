@@ -36,6 +36,14 @@ def test_local_database_url_needs_no_ssl() -> None:
     assert args == {}
 
 
+def test_pooler_database_url_disables_asyncpg_statement_cache() -> None:
+    url, args = build_engine_args(
+        "postgresql://postgres:password@ep-example-pooler.neon.tech/tracker_dev"
+    )
+    assert url.startswith("postgresql+asyncpg://")
+    assert args == {"connect_args": {"statement_cache_size": 0}}
+
+
 def test_load_keywords_valid(tmp_path: Path) -> None:
     path = tmp_path / "keywords.yaml"
     path.write_text("include_any: [python]\nmin_score: 1.0\n", encoding="utf-8")

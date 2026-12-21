@@ -157,7 +157,7 @@ async def test_notifier_failure_finishes_error_and_leaves_jobs_unmarked() -> Non
     assert result.errors == ["send failed"]
     assert repo.sent == []
     assert repo.finished[0][1] == "error"
-    assert notifier.alerts == ["The check failed. Please try again."]
+    assert notifier.alerts == ["Check failed: send failed"]
 
 
 @pytest.mark.asyncio

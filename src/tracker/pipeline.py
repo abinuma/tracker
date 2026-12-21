@@ -102,6 +102,7 @@ class Pipeline:
         self.notifier = notifier
         self.settings = settings
         self._lock = asyncio.Lock()
+        self._active_run_id: int | None = None
 
     async def run_check(self, trigger: str, lookback_override: timedelta | None = None) -> RunStats:
         """Run one check, handling failures and always releasing the run lock."""
@@ -109,66 +110,110 @@ class Pipeline:
         if self._lock.locked():
             return RunStats(skipped=True, reason="already running")
         async with self._lock:
+            try:
+                return await asyncio.wait_for(
+                    self._run_check_inner(trigger, lookback_override), timeout=300
+                )
+            except TimeoutError:
+                message = "Check failed: timed out after 5 minutes."
+                if self._active_run_id is not None:
+                    try:
+                        await self.repo.finish_run(self._active_run_id, "error", {}, error=message)
+                    except Exception:  # noqa: BLE001
+                        logger.exception("Could not finish timed-out pipeline run")
+                    self._active_run_id = None
+                await self._alert_failure(message)
+                return RunStats(errors=[message])
+            except Exception as exc:  # noqa: BLE001
+                logger.exception("Pipeline check failed")
+                message = f"Check failed: {self._safe_reason(exc)}"
+                await self._alert_failure(message)
+                return RunStats(errors=[self._safe_reason(exc)])
+
+    async def _run_check_inner(self, trigger: str, lookback_override: timedelta | None) -> RunStats:
+        """Execute the run, including run-row creation, inside the timeout boundary."""
+
+        run_id: int | None = None
+        stats = RunStats()
+        try:
             run_id = await self.repo.try_start_run(trigger)
             if run_id is None:
                 return RunStats(skipped=True, reason="already running")
+            self._active_run_id = run_id
 
-            stats = RunStats()
-            try:
-                states = await self.repo.get_states()
-                lookback = lookback_override or timedelta(
-                    hours=self.settings.first_run_lookback_hours
-                )
-                fetch = await self.source.fetch(states, lookback)
-                stats.sources_checked = len(fetch.new_states) + len(fetch.errors)
-                stats.messages_scanned = len(fetch.messages)
-                new_jobs: list[NewJob] = []
-                titles: dict[str, str] = {}
-                for message in fetch.messages:
-                    titles[message.source_key] = message.source_title
-                    result = self.matcher.match(message.text)
-                    if result.matched:
-                        new_jobs.append(
-                            NewJob(
-                                source_key=message.source_key,
-                                message_id=message.message_id,
-                                text=message.text,
-                                link=message.link,
-                                score=result.score,
-                                matched_terms=result.included,
-                                posted_at=message.date,
-                            )
+            states = await self.repo.get_states()
+            lookback = lookback_override or timedelta(hours=self.settings.first_run_lookback_hours)
+            fetch = await self.source.fetch(states, lookback)
+            stats.sources_checked = len(fetch.new_states) + len(fetch.errors)
+            stats.messages_scanned = len(fetch.messages)
+            new_jobs: list[NewJob] = []
+            titles: dict[str, str] = {}
+            for message in fetch.messages:
+                titles[message.source_key] = message.source_title
+                result = self.matcher.match(message.text)
+                if result.matched:
+                    new_jobs.append(
+                        NewJob(
+                            source_key=message.source_key,
+                            message_id=message.message_id,
+                            text=message.text,
+                            link=message.link,
+                            score=result.score,
+                            matched_terms=result.included,
+                            posted_at=message.date,
                         )
-                stats.new_matches = await self.repo.save_matches_and_states(
-                    new_jobs, fetch.new_states, titles
-                )
-                jobs = await self.repo.get_unsent_jobs(limit=self.settings.max_matches_per_run)
-                sent_ids = await self.notifier.send_jobs(self.settings.owner_user_id, jobs)
-                await self.repo.mark_sent(sent_ids)
-                stats.sent = len(sent_ids)
-                stats.errors = fetch.errors
-                await self.notifier.send_summary(
-                    self.settings.owner_user_id,
-                    {**stats.as_dict(), "errors": fetch.errors},
-                )
-                await self.repo.finish_run(run_id, "ok", stats.as_dict())
-                return stats
-            except SessionInvalidError as exc:
-                message = (
-                    "Telegram session is invalid or revoked – generate a new one "
-                    "(scripts/generate_session.py)"
-                )
-                stats.errors.append(str(exc))
-                await self.notifier.send_alert(self.settings.owner_user_id, message)
+                    )
+            stats.new_matches = await self.repo.save_matches_and_states(
+                new_jobs, fetch.new_states, titles
+            )
+            jobs = await self.repo.get_unsent_jobs(limit=self.settings.max_matches_per_run)
+            sent_ids = await self.notifier.send_jobs(self.settings.owner_user_id, jobs)
+            await self.repo.mark_sent(sent_ids)
+            stats.sent = len(sent_ids)
+            stats.errors = fetch.errors
+            await self.notifier.send_summary(
+                self.settings.owner_user_id,
+                {**stats.as_dict(), "errors": fetch.errors},
+            )
+            await self.repo.finish_run(run_id, "ok", stats.as_dict())
+            self._active_run_id = None
+            return stats
+        except SessionInvalidError as exc:
+            message = (
+                "Telegram session is invalid or revoked – generate a new one "
+                "(scripts/generate_session.py)"
+            )
+            stats.errors.append(str(exc))
+            await self.notifier.send_alert(self.settings.owner_user_id, message)
+            if run_id is not None:
                 await self.repo.finish_run(run_id, "error", stats.as_dict(), error=message)
-                return stats
-            except Exception as exc:  # noqa: BLE001
-                logger.exception("Pipeline check failed")
-                message = "The check failed. Please try again."
-                stats.errors.append(str(exc))
-                await self.notifier.send_alert(self.settings.owner_user_id, message)
-                await self.repo.finish_run(run_id, "error", stats.as_dict(), error=str(exc))
-                return stats
+            self._active_run_id = None
+            return stats
+        except Exception:
+            if run_id is not None:
+                try:
+                    await self.repo.finish_run(
+                        run_id, "error", stats.as_dict(), error="check failed"
+                    )
+                except Exception:  # noqa: BLE001
+                    logger.exception("Could not finish failed pipeline run")
+            self._active_run_id = None
+            raise
+
+    async def _alert_failure(self, message: str) -> None:
+        """Best-effort owner alert for failures before or during a run."""
+
+        try:
+            await self.notifier.send_alert(self.settings.owner_user_id, message)
+        except Exception:  # noqa: BLE001
+            logger.exception("Could not send pipeline failure alert")
+
+    @staticmethod
+    def _safe_reason(exc: Exception) -> str:
+        """Return a concise failure reason without traceback or credentials."""
+
+        reason = str(exc).replace("\n", " ").strip()
+        return reason[:300] or type(exc).__name__
 
 
 def build_pipeline(settings: Settings | None = None) -> tuple[Pipeline, BotApi, Any]:

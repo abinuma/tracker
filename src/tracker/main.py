@@ -77,5 +77,12 @@ async def _handle_update_task(update: dict[str, Any], bot: Any, pipeline: Any) -
 
     try:
         await handle_update(update, bot, pipeline)
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
         logger.exception("Unhandled Telegram update task failure")
+        try:
+            await bot.send_message(
+                pipeline.settings.owner_user_id,
+                f"Check failed: {str(exc).replace(chr(10), ' ')[:300]}",
+            )
+        except Exception:  # noqa: BLE001
+            logger.exception("Could not send webhook task failure alert")

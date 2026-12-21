@@ -16,7 +16,14 @@ def make_engine(settings: Settings) -> AsyncEngine:
     """Create an asyncpg-backed SQLAlchemy engine from application settings."""
 
     url, engine_args = build_engine_args(settings.database_url)
-    return create_async_engine(url, **engine_args)
+    return create_async_engine(
+        url,
+        pool_pre_ping=True,
+        pool_recycle=300,
+        pool_size=5,
+        max_overflow=2,
+        **engine_args,
+    )
 
 
 def make_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:

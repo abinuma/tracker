@@ -86,6 +86,8 @@ def build_engine_args(url: str) -> tuple[str, dict[str, Any]]:
     connect_args: dict[str, Any] = {}
     if query_values.get("sslmode", "").lower() == "require":
         connect_args["ssl"] = "require"
+    if "-pooler" in (urlsplit(normalized).hostname or "").lower():
+        connect_args["statement_cache_size"] = 0
     return normalized, {"connect_args": connect_args} if connect_args else {}
 
 
