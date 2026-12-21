@@ -35,7 +35,8 @@ def main() -> None:
         or getpass.getpass("Telegram StringSession: ")
     )
     with TelegramClient(StringSession(string_session), api_id, api_hash) as client:
-        for dialog in client.get_dialogs():
+        dialogs = client.loop.run_until_complete(client.get_dialogs())
+        for dialog in dialogs:
             entity = dialog.entity
             if not isinstance(entity, (Channel, Chat)):
                 continue
