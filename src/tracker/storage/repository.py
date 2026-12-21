@@ -115,9 +115,17 @@ class Repository:
 
         async with self.session_factory() as session:
             result = await session.execute(
-                select(Job).where(Job.sent_at.is_(None)).order_by(Job.posted_at).limit(limit)
+                select(Job, SourceState.title)
+                .outerjoin(SourceState, SourceState.source_key == Job.source_key)
+                .where(Job.sent_at.is_(None))
+                .order_by(Job.posted_at)
+                .limit(limit)
             )
-            return list(result.scalars())
+            jobs: list[Job] = []
+            for job, title in result:
+                job.source_title = title or job.source_key
+                jobs.append(job)
+            return jobs
 
     @retry_db_call
     async def mark_sent(self, job_ids: list[int]) -> None:

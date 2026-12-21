@@ -144,6 +144,21 @@ def test_notifier_escapes_hostile_job_content() -> None:
     assert "&quot;x&quot;" in rendered
 
 
+def test_notifier_displays_source_title_instead_of_internal_key() -> None:
+    job = SimpleNamespace(
+        id=5,
+        source_key="tg:3828559894",
+        source_title="One Jobs Vacancy",
+        score=1.0,
+        matched_terms=["python"],
+        text="Python developer role",
+        link=None,
+    )
+    rendered = Notifier.format_job(job)
+    assert "One Jobs Vacancy" in rendered
+    assert "tg:3828559894" not in rendered
+
+
 @pytest.mark.asyncio
 async def test_notifier_stops_after_api_error() -> None:
     class FakeBot:
