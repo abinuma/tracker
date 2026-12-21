@@ -1,0 +1,201 @@
+"""Orchestrate fetching, matching, persistence, and notification."""
+
+import asyncio
+import logging
+from dataclasses import dataclass, field
+from datetime import timedelta
+from pathlib import Path
+from typing import Any, Protocol
+
+from tracker.bot.telegram_api import BotApi
+from tracker.config import Settings, get_settings, load_channels, load_keywords
+from tracker.matching.keywords import KeywordMatcher
+from tracker.models_core import FetchResult, MatchResult, NewJob
+from tracker.notifiers.telegram_bot import Notifier
+from tracker.sources.telegram_reader import SessionInvalidError, TelegramReader
+from tracker.storage.db import make_engine, make_session_factory
+from tracker.storage.repository import Repository
+
+logger = logging.getLogger(__name__)
+
+
+class SourceLike(Protocol):
+    """Fetch interface needed by the pipeline."""
+
+    async def fetch(self, states: dict[str, int], lookback: timedelta) -> FetchResult: ...
+
+
+class MatcherLike(Protocol):
+    """Matching interface needed by the pipeline."""
+
+    def match(self, text: str) -> MatchResult: ...
+
+
+class RepositoryLike(Protocol):
+    """Repository interface needed by the pipeline."""
+
+    async def get_states(self) -> dict[str, int]: ...
+
+    async def save_matches_and_states(
+        self, matches: list[NewJob], new_states: dict[str, int], titles: dict[str, str]
+    ) -> int: ...
+
+    async def get_unsent_jobs(self, limit: int) -> list[Any]: ...
+
+    async def mark_sent(self, job_ids: list[int]) -> None: ...
+
+    async def try_start_run(self, trigger: str) -> int | None: ...
+
+    async def finish_run(
+        self, run_id: int, status: str, stats: dict[str, Any], error: str | None = None
+    ) -> None: ...
+
+
+class NotifierLike(Protocol):
+    """Notification interface needed by the pipeline."""
+
+    async def send_jobs(self, chat_id: int, jobs: list[Any]) -> list[int]: ...
+
+    async def send_summary(self, chat_id: int, stats: dict[str, Any]) -> list[int]: ...
+
+    async def send_alert(self, chat_id: int, text: str) -> list[int]: ...
+
+
+@dataclass
+class RunStats:
+    """Summary returned by one pipeline invocation."""
+
+    skipped: bool = False
+    reason: str | None = None
+    sources_checked: int = 0
+    messages_scanned: int = 0
+    new_matches: int = 0
+    sent: int = 0
+    errors: list[str] = field(default_factory=list)
+
+    def as_dict(self) -> dict[str, Any]:
+        """Return fields in the shape expected by the repository and notifier."""
+
+        return {
+            "sources_checked": self.sources_checked,
+            "messages_scanned": self.messages_scanned,
+            "new_matches": self.new_matches,
+            "sent": self.sent,
+            "errors": self.errors,
+        }
+
+
+class Pipeline:
+    """Coordinate one check at a time across all pipeline stages."""
+
+    def __init__(
+        self,
+        source: SourceLike,
+        matcher: MatcherLike,
+        repo: RepositoryLike,
+        notifier: NotifierLike,
+        settings: Settings | Any,
+    ) -> None:
+        self.source = source
+        self.matcher = matcher
+        self.repo = repo
+        self.notifier = notifier
+        self.settings = settings
+        self._lock = asyncio.Lock()
+
+    async def run_check(self, trigger: str, lookback_override: timedelta | None = None) -> RunStats:
+        """Run one check, handling failures and always releasing the run lock."""
+
+        if self._lock.locked():
+            return RunStats(skipped=True, reason="already running")
+        async with self._lock:
+            run_id = await self.repo.try_start_run(trigger)
+            if run_id is None:
+                return RunStats(skipped=True, reason="already running")
+
+            stats = RunStats()
+            try:
+                states = await self.repo.get_states()
+                lookback = lookback_override or timedelta(
+                    hours=self.settings.first_run_lookback_hours
+                )
+                fetch = await self.source.fetch(states, lookback)
+                stats.sources_checked = len(fetch.new_states) + len(fetch.errors)
+                stats.messages_scanned = len(fetch.messages)
+                new_jobs: list[NewJob] = []
+                titles: dict[str, str] = {}
+                for message in fetch.messages:
+                    titles[message.source_key] = message.source_title
+                    result = self.matcher.match(message.text)
+                    if result.matched:
+                        new_jobs.append(
+                            NewJob(
+                                source_key=message.source_key,
+                                message_id=message.message_id,
+                                text=message.text,
+                                link=message.link,
+                                score=result.score,
+                                matched_terms=result.included,
+                                posted_at=message.date,
+                            )
+                        )
+                stats.new_matches = await self.repo.save_matches_and_states(
+                    new_jobs, fetch.new_states, titles
+                )
+                jobs = await self.repo.get_unsent_jobs(limit=self.settings.max_matches_per_run)
+                sent_ids = await self.notifier.send_jobs(self.settings.owner_user_id, jobs)
+                await self.repo.mark_sent(sent_ids)
+                stats.sent = len(sent_ids)
+                stats.errors = fetch.errors
+                await self.notifier.send_summary(
+                    self.settings.owner_user_id,
+                    {**stats.as_dict(), "errors": fetch.errors},
+                )
+                await self.repo.finish_run(run_id, "ok", stats.as_dict())
+                return stats
+            except SessionInvalidError as exc:
+                message = (
+                    "Telegram session is invalid or revoked – generate a new one "
+                    "(scripts/generate_session.py)"
+                )
+                stats.errors.append(str(exc))
+                await self.notifier.send_alert(self.settings.owner_user_id, message)
+                await self.repo.finish_run(run_id, "error", stats.as_dict(), error=message)
+                return stats
+            except Exception as exc:  # noqa: BLE001
+                logger.exception("Pipeline check failed")
+                message = "The check failed. Please try again."
+                stats.errors.append(str(exc))
+                await self.notifier.send_alert(self.settings.owner_user_id, message)
+                await self.repo.finish_run(run_id, "error", stats.as_dict(), error=str(exc))
+                return stats
+
+
+def build_pipeline(settings: Settings | None = None) -> tuple[Pipeline, BotApi, Any]:
+    """Build the production pipeline and return it with owned resources."""
+
+    app_settings = settings or get_settings()
+    engine = make_engine(app_settings)
+    repository = Repository(make_session_factory(engine))
+    source = TelegramReader(
+        api_id=app_settings.tg_api_id,
+        api_hash=app_settings.tg_api_hash.get_secret_value(),
+        string_session=app_settings.tg_string_session.get_secret_value(),
+        channels=load_channels(Path("config/channels.yaml")),
+        max_messages_per_source=app_settings.max_messages_per_source,
+    )
+    matcher = KeywordMatcher(load_keywords(Path("config/keywords.yaml")))
+    bot_api = BotApi(app_settings.bot_token.get_secret_value())
+    notifier = Notifier(bot_api, app_settings.max_matches_per_run)
+    return Pipeline(source, matcher, repository, notifier, app_settings), bot_api, engine
+
+
+async def run_check(trigger: str, lookback_override: timedelta | None = None) -> RunStats:
+    """Build the production dependencies, run one check, and release resources."""
+
+    pipeline, bot_api, engine = build_pipeline()
+    try:
+        return await pipeline.run_check(trigger, lookback_override)
+    finally:
+        await bot_api.aclose()
+        await engine.dispose()
