@@ -34,7 +34,7 @@ def main() -> None:
         print("Treat this like a password. Do not commit or share it.")
         print(client.session.save())
     finally:
-        client.loop.run_until_complete(client.disconnect())
+        client.disconnect()
 
 
 if __name__ == "__main__":
