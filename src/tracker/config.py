@@ -35,7 +35,7 @@ class Settings(BaseSettings):
 class KeywordConfig(BaseModel):
     """Validated keyword matching configuration."""
 
-    include_any: list[str] = Field(min_length=1)
+    include_any: list[str] = Field(default_factory=list)
     include_all: list[str] = Field(default_factory=list)
     exclude: list[str] = Field(default_factory=list)
     regex_include: list[str] = Field(default_factory=list)
@@ -118,8 +118,11 @@ def load_keywords(path: str | Path) -> KeywordConfig:
     """Load and validate keyword configuration from YAML."""
 
     config_path = Path(path)
+    raw = _load_yaml(config_path)
+    if not isinstance(raw, dict) or "include_any" not in raw:
+        raise ValueError(f"Invalid configuration in {config_path}: missing 'include_any' key")
     try:
-        return KeywordConfig.model_validate(_load_yaml(config_path))
+        return KeywordConfig.model_validate(raw)
     except ValidationError as exc:
         raise _validation_error(config_path, exc) from exc
 

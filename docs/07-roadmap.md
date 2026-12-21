@@ -5,7 +5,7 @@
 - [x] Repository skeleton, `.gitignore`, `.env.example`
 - [ ] `generate_session.py` for the one-time login
 - [ ] Telethon reader with per-channel last_message_id
-- [ ] Keyword include/exclude matching from `config/keywords.yaml`
+- [x] Keyword include/exclude matching from `config/keywords.yaml`
 - [ ] PostgreSQL database for state and dedupe
 - [ ] Bot with a **Check** button via webhook, owner-only
 - [ ] Dockerfile and first deployment
