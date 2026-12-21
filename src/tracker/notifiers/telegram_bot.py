@@ -44,11 +44,10 @@ class Notifier:
         visible_jobs = list(jobs[: self.max_matches_per_run])
         for job in visible_jobs:
             try:
-                sent_ids.extend(
-                    await self.bot_api.send_message(
-                        chat_id, self.format_job(job), reply_markup=self._job_keyboard(job)
-                    )
+                await self.bot_api.send_message(
+                    chat_id, self.format_job(job), reply_markup=self._job_keyboard(job)
                 )
+                sent_ids.append(int(job.id))
             except BotApiError:
                 break
         remaining = len(jobs) - len(visible_jobs)

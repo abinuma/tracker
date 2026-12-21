@@ -162,5 +162,5 @@ async def test_notifier_stops_after_api_error() -> None:
         SimpleNamespace(id=1, source_key="a", score=1, matched_terms=[], text="one")
         for _ in range(3)
     ]
-    assert await notifier.send_jobs(1, jobs) == [10]
+    assert await notifier.send_jobs(1, jobs) == [1]
     assert fake.calls == 2
