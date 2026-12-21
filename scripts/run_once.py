@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import getpass
 import os
 import sys
 from pathlib import Path
@@ -47,11 +48,8 @@ def main() -> None:
     """Require a separate local session and run one check."""
 
     args = parse_args()
-    if not args.session:
-        raise SystemExit(
-            "Provide --session with a separate local StringSession or set TG_LOCAL_STRING_SESSION."
-        )
-    os.environ["TG_STRING_SESSION"] = args.session
+    session = args.session or getpass.getpass("Separate local Telegram StringSession: ")
+    os.environ["TG_STRING_SESSION"] = session
     src_path = str(Path(__file__).resolve().parents[1] / "src")
     if src_path not in sys.path:
         sys.path.insert(0, src_path)
