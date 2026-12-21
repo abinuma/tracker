@@ -25,8 +25,11 @@ def main() -> None:
     api_hash = (
         args.api_hash or os.environ.get("TG_API_HASH") or getpass.getpass("Telegram API hash: ")
     )
+    phone = input("Telegram phone number (with country code, e.g. +14155550123): ").strip()
+    if not phone.startswith("+") or not phone[1:].replace(" ", "").isdigit():
+        raise ValueError("Enter a user phone number beginning with +; do not enter a bot token.")
     with TelegramClient(StringSession(), api_id, api_hash) as client:
-        client.start()
+        client.start(phone=phone)
         print("Treat this like a password. Do not commit or share it.")
         print(client.session.save())
 

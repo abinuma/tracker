@@ -32,7 +32,7 @@ def main() -> None:
     string_session = (
         args.string_session
         or os.environ.get("TG_STRING_SESSION")
-        or getpass.getpass("Telegram StringSession: ")
+        or getpass.getpass("Telegram user StringSession from generate_session.py (not BOT_TOKEN): ")
     )
     with TelegramClient(StringSession(string_session), api_id, api_hash) as client:
         dialogs = client.loop.run_until_complete(client.get_dialogs())
