@@ -7,7 +7,7 @@
 - [x] Telethon reader with per-channel last_message_id
 - [x] Keyword include/exclude matching from `config/keywords.yaml`
 - [x] PostgreSQL database for state and dedupe
-- [ ] Bot with a **Check** button via webhook, owner-only
+- [x] Bot with a **Check** button via webhook, owner-only
 - [ ] Dockerfile and first deployment
 
 ## Phase 2 – Convenience

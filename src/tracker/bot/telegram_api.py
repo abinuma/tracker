@@ -94,7 +94,13 @@ class BotApi:
             payload["reply_markup"] = reply_markup
         return await self._request("editMessageReplyMarkup", payload)
 
-    async def set_webhook(self, url: str, secret_token: str, allowed_updates: list[str]) -> bool:
+    async def set_webhook(
+        self,
+        url: str,
+        secret_token: str,
+        allowed_updates: list[str],
+        drop_pending_updates: bool = True,
+    ) -> bool:
         """Register the webhook URL and allowed update types."""
 
         result = await self._request(
@@ -103,9 +109,22 @@ class BotApi:
                 "url": url,
                 "secret_token": secret_token,
                 "allowed_updates": allowed_updates,
+                "drop_pending_updates": drop_pending_updates,
             },
         )
         return bool(result)
+
+    async def delete_webhook(self, drop_pending_updates: bool = True) -> bool:
+        """Remove the configured webhook."""
+
+        return bool(
+            await self._request("deleteWebhook", {"drop_pending_updates": drop_pending_updates})
+        )
+
+    async def get_webhook_info(self) -> Mapping[str, Any]:
+        """Return webhook status without exposing the bot token."""
+
+        return await self._request("getWebhookInfo", {})
 
     async def get_me(self) -> Mapping[str, Any]:
         """Return the bot identity returned by Telegram."""
