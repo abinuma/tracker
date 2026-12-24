@@ -40,7 +40,6 @@ include_any:
   - "devops"
   - "dev ops"
   - "dev-ops"
-  - "sre"
   - "data engineer"
   - "data-engineer"
   - "dataengineer"
@@ -52,7 +51,6 @@ include_any:
   - "artificial intelligence"
   - "artificial-intelligence"
   - "artificialintelligence"
-  - "remote"
   # Languages and frameworks
   - "python"
   - "javascript"
@@ -117,7 +115,7 @@ include_any:
   - "rest api"
   - "graphql"
 include_all: []                                 # all of these required (optional)
-exclude: ["unpaid", "sales"]               # any hit rejects the post
+exclude: []               # any hit rejects the post
 regex_include: []                               # optional extra patterns
 regex_exclude: []
 weights: {}                                     # optional term -> weight, default 1.0
