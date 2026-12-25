@@ -229,7 +229,19 @@ def build_pipeline(settings: Settings | None = None) -> tuple[Pipeline, BotApi, 
         channels=load_channels(Path("config/channels.yaml")),
         max_messages_per_source=app_settings.max_messages_per_source,
     )
-    matcher = KeywordMatcher(load_keywords(Path("config/keywords.yaml")))
+    keyword_path = Path("config/keywords.yaml").resolve()
+    keyword_config = load_keywords(keyword_path)
+    print("KEYWORD FILE:", keyword_path)
+    print(
+        "APPLICATION TERMS:",
+        [
+            term
+            for term in keyword_config.include_any
+            if "application" in term.lower() or term.lower() == "app"
+        ],
+    )
+    matcher = KeywordMatcher(keyword_config)
+    print("IN-MEMORY APPLICATION TEST:", matcher.match("Application Deadline"))
     bot_api = BotApi(app_settings.bot_token.get_secret_value())
     notifier = Notifier(bot_api, app_settings.max_matches_per_run)
     return Pipeline(source, matcher, repository, notifier, app_settings), bot_api, engine
